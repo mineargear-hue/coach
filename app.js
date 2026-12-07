@@ -2135,11 +2135,36 @@
     const persist = () => { try { localStorage.setItem(K, JSON.stringify({profile, settings, sessions, checkins, extras, notes})); } catch (e) {} };
     return {label: STANDALONE ? "Saved on this phone" : "Saved on this device only", cls: STANDALONE ? "ok" : "warn", save: async () => persist(), saveTimer: async () => {}};
   }
+  // 1.10.0 open where you left off (from the Lift + Swim Log, Nov 21): the last set box you touched today is saved,
+  // and a reload or reopen scrolls back to it (or to the last filled set of today's workout).
+  const POS = "dtc.pos.v1";
+  function savePos(el) {
+    const inp = el.closest && el.closest("[data-ex][data-s]"); if (!inp || !curView) return;
+    try { localStorage.setItem(POS, JSON.stringify({sid: curView.id, date: today(), ex: inp.dataset.ex, s: inp.dataset.s, at: Date.now()})); } catch (e) {}
+  }
+  ["focusin", "input", "click"].forEach(ev => document.addEventListener(ev, (e) => { if (e.target && e.target.closest && e.target.closest("#exList")) savePos(e.target); }, true));
+  let jumped = false, userMoved = false;
+  ["touchstart", "wheel", "keydown"].forEach(ev => window.addEventListener(ev, () => { userMoved = true; }, {passive: true, once: true}));
+  function jumpToLast() {
+    if (jumped || !curView) return; jumped = true;
+    const go = () => {
+      if (userMoved) return;
+      let el = null;
+      try { const p = JSON.parse(localStorage.getItem(POS) || "null");
+        if (p && p.date === today() && p.sid === curView.id) el = document.querySelector(`#exList [data-ex="${CSS.escape(p.ex)}"][data-s="${CSS.escape(String(p.s))}"]`); } catch (e) {}
+      if (!el && isTodaySession(curView.sp, sessions[curView.id])) {
+        const filled = [...document.querySelectorAll("#exList input[data-f]")].filter(i => i.value !== "");
+        el = filled[filled.length - 1] || null;
+      }
+      if (el) try { el.closest(".set").scrollIntoView({block: "center"}); } catch (e) {}
+    };
+    setTimeout(go, 350); setTimeout(go, 1000);
+  }
   async function init() {
     renderAll(); renderTimer(); setStatus("Connecting…");
     let db = null, uid = null;
     try { if (window.claude && window.claude.use) { db = await window.claude.use("db"); const user = await window.claude.use("user"); uid = user ? await user.id() : null; } } catch (e) { db = null; }
-    if (!db || !uid) { store = localStore(); autoRollover(); week = currentProgramWeek(); dayKey = null; restoreTimer(localTimer()); renderAll(); renderTimer(); setStatus(store.label, store.cls); return; }
+    if (!db || !uid) { store = localStore(); autoRollover(); week = currentProgramWeek(); dayKey = null; restoreTimer(localTimer()); renderAll(); renderTimer(); setStatus(store.label, store.cls); jumpToLast(); return; }
     const col = db.collection("data/users/" + uid);
     store = {label: "Saved", cls: "ok", save: (id, v) => col.doc(id).set(v), saveTimer: (t) => col.doc("timer").set(t)};
     let first = true;
@@ -2174,7 +2199,7 @@
         resumed = restoreTimer(t);
       }
       if (first || !typing) renderAll();
-      if (first) { first = false; renderTimer(); setStatus(resumed ? "Picked up where you left off. Your clock kept running." : Object.keys(sessions).length ? "Saved" : "Ready. Your sets save as you type.", "ok"); }
+      if (first) { jumpToLast(); first = false; renderTimer(); setStatus(resumed ? "Picked up where you left off. Your clock kept running." : Object.keys(sessions).length ? "Saved" : "Ready. Your sets save as you type.", "ok"); }
     }, () => setStatus("Lost connection. Reload to reconnect.", "warn"));
   }
 
@@ -2223,10 +2248,48 @@
       area ? `${HURT_EG[area]} hurts on ${cur}` : null].filter(Boolean).map(x => "“" + esc(x.toLowerCase()) + "”");
     eg.innerHTML = `Try: ${egs.join(", ")}. Tap the mic on your keyboard to talk.`;
   }
+  // 1.10.0 swap drop-down (from the Lift + Swim Log, Nov 21): pick the exercise to change, then any move for the same
+  // body part that fits your equipment, level and today's joints, grouped by movement (same movement first).
+  const PAT_TXT = {squat: "Squat", lunge: "Single leg", hinge: "Hinge", hpush: "Horizontal press", vpush: "Overhead press", hpull: "Row", vpull: "Pull-down and pull-up", core: "Core", carry: "Carry"};
+  let ddOpen = false, ddEx = null;
+  function ddGroups(name) {
+    const pat = patOf(name, curView); if (!pat) return [];
+    const area = AREA[pat], inSession = new Set(curView.rows.map(r => baseName(r.name)));
+    const limit = {}; Object.entries(curView.joints || {}).forEach(([j, sev]) => { if (sev === "sore") limit[j] = 0; else if (sev === "mild") limit[j] = 1; });
+    const opts = Object.keys(limit).length ? {limit} : {};
+    const pats = [pat, ...Object.keys(AREA).filter(p => p !== pat && AREA[p] === area)], seen = new Set([baseName(name)]);
+    return pats.map(p => ({pat: p, list: candidates(p, opts).map(x => x.name).filter(n => !seen.has(n) && seen.add(n)).map(n => ({name: n, taken: inSession.has(n)}))})).filter(g => g.list.length);
+  }
+  function renderDD() {
+    const box = $("nbDD"); if (!box) return;
+    box.hidden = !ddOpen; if (!ddOpen || !curView) { box.innerHTML = ""; return; }
+    const lifts = curView.rows.filter(r => !r.fixed);
+    if (!lifts.length) { box.innerHTML = `<p>No exercises on screen to change.</p>`; return; }
+    if (!ddEx || !lifts.some(r => r.name === ddEx)) ddEx = currentLift(curView) || lifts[0].name;
+    const groups = ddGroups(ddEx), n = groups.reduce((a, g) => a + g.list.filter(x => !x.taken).length, 0);
+    box.innerHTML = `<label class="dd-l">Exercise to change<select id="ddEx">${lifts.map((r, i) => `<option value="${esc(r.name)}"${r.name === ddEx ? " selected" : ""}>${i + 1}. ${esc(r.name)}</option>`).join("")}</select></label>
+      ${n ? `<label class="dd-l">Change it to (${n} option${n === 1 ? "" : "s"}, same body part)<select id="ddTo"><option value="">Pick one…</option>${groups.map(g => `<optgroup label="${esc(PAT_TXT[g.pat] || g.pat)}">${g.list.map(x => `<option value="${esc(x.name)}"${x.taken ? " disabled" : ""}>${esc(x.name)}${x.taken ? " (already today)" : ""}</option>`).join("")}</optgroup>`).join("")}</select></label>
+      <label class="dd-keep"><input type="checkbox" id="ddKeep"> Keep this swap from now on</label>
+      <div id="ddWatch"></div>
+      <div class="nb-btns"><button type="button" class="btn" id="ddGo">Swap it</button><button type="button" class="btn alt" id="ddClose">Close</button></div><p class="nb-meta" id="ddMsg"></p>`
+      : `<p>Nothing else for that body part fits your equipment and today's check-in.</p><div class="nb-btns"><button type="button" class="btn alt" id="ddClose">Close</button></div>`}`;
+    ddWatch();
+  }
+  function ddWatch() {
+    const w = $("ddWatch"); if (!w) return;
+    const to = ($("ddTo") || {}).value;
+    w.innerHTML = `<div class="nb-picks">${watchBtn(baseName(ddEx), "Watch " + baseName(ddEx))}${to ? watchBtn(to, "Watch " + to) : ""}</div>`;
+  }
+  function ddGo() {
+    const to = ($("ddTo") || {}).value;
+    if (!to) { $("ddMsg").textContent = "Pick what to change it to first."; return; }
+    $("nbText").value = `swap ${ddEx} for ${to}${$("ddKeep").checked ? " from now on" : ""}`;
+    ddOpen = false; renderDD(); applyNote(true);
+  }
   function openNotes() {
     $("nbSheet").hidden = false; document.body.classList.add("nb-open"); $("nbBubble").setAttribute("aria-expanded", "true");
     const ta = $("nbText"); if (!ta.value && nbDraft) ta.value = nbDraft;
-    renderNotes(); renderNoteIdeas(); setTimeout(() => { try { ta.focus({preventScroll: true}); } catch (e) { ta.focus(); } }, 50);
+    renderNotes(); renderNoteIdeas(); renderDD(); setTimeout(() => { try { ta.focus({preventScroll: true}); } catch (e) { ta.focus(); } }, 50);
   }
   function closeNotes() { $("nbSheet").hidden = true; document.body.classList.remove("nb-open"); $("nbBubble").setAttribute("aria-expanded", "false"); try { $("nbText").blur(); } catch (e) {} }
   function nbShow(cls, html) {
@@ -2243,6 +2306,7 @@
   async function applyNote(apply) {
     const text = $("nbText").value.trim().slice(0, 500);
     if (!text) { nbShow("", "<p>Type or say what you want to change first.</p>"); $("nbText").focus(); return; }
+    if (apply && /^\s*(change|swap|switch|replace)\s+(an?\s+|the\s+)?exercises?\s*$/i.test(text)) { clearDraft(); ddOpen = true; ddEx = null; renderDD(); return; }
     if (!curView) return;
     await flushNow();
     const id = "note-" + Date.now(), n = newNote(text), res = parseNote(text, curView);
@@ -2303,6 +2367,13 @@
     if (t.dataset.nbdel) deleteNote(t.dataset.nbdel, t);
     if (t.dataset.nbback) undeleteNote(t.dataset.nbback);
     if (t.dataset.nbto) { $("nbText").value = `swap ${t.dataset.nbex} for ${t.dataset.nbto}`; applyNote(true); }
+    if (t.id === "nbChange") { ddOpen = !ddOpen; ddEx = null; renderDD(); if (ddOpen) setTimeout(() => { try { $("nbDD").scrollIntoView({block: "nearest", behavior: "smooth"}); } catch (err) {} }, 60); }
+    if (t.id === "ddClose") { ddOpen = false; renderDD(); }
+    if (t.id === "ddGo") ddGo();
+  });
+  $("nbSheet").addEventListener("change", (e) => {
+    if (e.target.id === "ddEx") { ddEx = e.target.value; renderDD(); }
+    else if (e.target.id === "ddTo") { ddWatch(); const m = $("ddMsg"); if (m) m.textContent = ""; }
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("nbSheet").hidden) closeNotes(); });
   if (globalThis.__COACH_TEST__) {   // test hook only; never set on the published page

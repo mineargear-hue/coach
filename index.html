@@ -550,6 +550,14 @@ details.exmore[open]>summary{margin-bottom:8px}
 @keyframes rfGo{0%{opacity:0;background:#ffe53d}25%{opacity:.92;background:#ffe53d}50%{opacity:.25;background:#9bff4a}75%{opacity:.92;background:#9bff4a}100%{opacity:0;background:#ffe53d}}
 @keyframes rfWarn{0%,100%{opacity:0}50%{opacity:.55}}
 @media (prefers-reduced-motion:reduce){#restFlash.go,#restFlash.warn{animation:none;opacity:.8}}
+
+/* 1.10.0: swap drop-down */
+.nb-change{width:100%;margin:6px 0}
+.nb-dd{display:grid;gap:10px;margin:6px 0 10px}
+.nb-dd .dd-l{display:grid;gap:6px;font-weight:700}
+.nb-dd select{width:100%;min-height:52px;font-size:1.05rem;padding:8px 10px;border-radius:12px;border:2px solid var(--field-line);background:var(--surface);color:inherit}
+.nb-dd .dd-keep{display:flex;align-items:center;gap:10px;min-height:44px}
+.nb-dd .dd-keep input{width:24px;height:24px}
 </style>
 </head>
 <body>
@@ -645,6 +653,8 @@ details.exmore[open]>summary{margin-bottom:8px}
   <div class="nb-head"><h3>Workout note</h3><button type="button" class="btn alt" id="nbMin" aria-label="Minimize note">Minimize</button></div>
   <p class="nb-ask">What do you want to change or add?</p>
   <div class="nb-ideas" id="nbIdeas" hidden></div>
+  <button type="button" class="btn alt nb-change" id="nbChange">⇄ Change an exercise</button>
+  <div class="nb-dd" id="nbDD" hidden></div>
   <p class="nb-eg" id="nbEg">Try: “swap leg press for goblet squat”, “3 sets of rows”, “rest 2 min on bench”, “use 50 on rows”, “add 2 sets of farmer carry”, “knee hurts on lunges”. Tap the mic on your keyboard to talk.</p>
   <textarea id="nbText" rows="3" aria-label="Your note" placeholder="Type or talk your note"></textarea>
   <div class="nb-btns">
@@ -653,6 +663,7 @@ details.exmore[open]>summary{margin-bottom:8px}
   </div>
   <div class="nb-result" id="nbResult" aria-live="polite" hidden></div>
   <details class="nb-help"><summary>What I understand</summary><ul>
+    <li><b>Pick from a list:</b> tap “⇄ Change an exercise”, or type “change exercise”.</li>
     <li><b>Swap:</b> “swap A for B”, “do B instead of A”, “A is taken, do B”. Just “swap A” or “A is taken” shows moves for the same body part to tap.</li>
     <li><b>Sets:</b> “3 sets of A”, “one more set of A”, “one less set on A”</li>
     <li><b>Reps:</b> “10 reps on A”, “A for 12 reps”</li>
