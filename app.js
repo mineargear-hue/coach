@@ -977,7 +977,7 @@
       ${profile ? "" : `<section class="card su" id="suRestoreBox"><p class="ci-help"><b>Used this app before?</b> Restore your backup instead and skip the questions.</p>
         <div class="ci-btns"><button type="button" class="btn alt" id="suRestore">Restore a backup</button></div></section>`}
       <section class="card su"><h2>About you</h2>
-        ${q("Your first name (optional)", `<span class="field"><input id="suName" type="text" autocomplete="given-name" value="${esc(p.name || "")}" placeholder="Name"></span>`)}
+        ${q("Your first name", `<span class="field"><input id="suName" type="text" autocomplete="given-name" maxlength="40" value="${esc(p.name || "")}" placeholder="Name"></span>`)}
         ${q("Your age", `<span class="field"><input id="suAge" type="number" inputmode="numeric" min="18" max="100" value="${esc(p.age || "")}" placeholder="Age"><span>years</span></span>`)}
       </section>
       <section class="card su"><h2>Health check</h2><p class="ci-help">Standard questions asked before starting exercise. A "yes" doesn't stop you; it starts you on an easy plan until a doctor says you're clear.</p>
@@ -1019,6 +1019,7 @@
     const age = parseInt($("suAge").value, 10);
     const screen = {}; SCREEN.forEach(([k]) => { screen[k] = radioVal("suS-" + k); });
     const missing = [];
+    if (!$("suName").value.trim()) missing.push("your first name");
     if (!age) missing.push("your age");
     if (SCREEN.some(([k]) => !screen[k])) missing.push("every health check question");
     if (!radioVal("suWatch")) missing.push("whether you wear a health watch");
@@ -1053,7 +1054,28 @@
     const goals = (p.goals || []).map(g => (GOALS.find(x => x[0] === g) || [0, g])[1].toLowerCase()).join(", ");
     return `${LEVEL_NAME[level()]} plan · ${plan().length} days a week · ${B.M} min (${B.lift} lifting${B.fin ? `, ${B.fin} finisher` : ""}, ${B.mob} stretching${B.cardio ? `, ${B.cardio} cardio` : ""}) · ${eq}${hasPool() ? " + pool" : ""} · goals: ${goals}`;
   }
+  // 1.9.1: everyone gets a name. Setups saved before 1.9.1 without one get a one-line card until it's filled in.
+  function renderNameAsk() {
+    const el = $("nameAsk"); if (!el) return;
+    const need = profile && !String(profile.name || "").trim();
+    el.hidden = !need;
+    if (!need) { el.innerHTML = ""; return; }
+    if (el.dataset.ready === "1") return;
+    el.dataset.ready = "1";
+    el.innerHTML = `<span class="label">One quick thing</span><h3>What's your first name?</h3>
+      <div class="ci-btns"><span class="field"><input id="nameAskIn" type="text" autocomplete="given-name" maxlength="40" placeholder="Name"></span><button type="button" class="btn" id="nameAskSave">Save</button></div><p class="ci-help" id="nameAskMsg"></p>`;
+  }
+  async function saveNameAsk() {
+    const v = ($("nameAskIn").value || "").trim().slice(0, 40);
+    if (!v) { $("nameAskMsg").textContent = "Type your first name first."; return; }
+    profile = Object.assign({}, profile, {name: v, updatedAt: Date.now()});
+    $("nameAsk").dataset.ready = "";
+    try { if (store) await store.save("profile", profile); } catch (e) { setStatus("Couldn't save your name. Check your connection and try again.", "warn"); }
+    renderAll();
+  }
+  document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("button"); if (b && b.id === "nameAskSave") saveNameAsk(); });
   function renderHeader() {
+    renderNameAsk();
     const p = P();
     $("hello").textContent = p.name ? `${p.name}'s training` : "Your training";
     $("planSummary").textContent = summaryTxt();
