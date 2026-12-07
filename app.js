@@ -804,6 +804,15 @@
     for (let w = 1; w <= 4; w++) { const st = weekStart(w); if (!st) continue; if (mondayOf(st) === thisMon) return w; if (mondayOf(st) < thisMon) latest = w; }
     return Math.min(4, latest + 1);
   }
+  // 1.9.0 (from the Lift + Swim Log, Nov 11): the next week is always ready. Once week 4 of a cycle began in an
+  // earlier calendar week, a new calendar week starts the next cycle at week 1 on its own, so a new week never
+  // reopens (and types over) an old week's session. The "Start a new cycle" button still works.
+  function autoRollover() {
+    const st4 = weekStart(4);
+    if (!st4 || mondayOf(st4) >= mondayOf(today())) return false;
+    settings = Object.assign({}, settings, {cycle: (settings.cycle || 1) + 1, rolledAt: Date.now()});
+    saveSettings(); return true;
+  }
   const titleOf = (key) => (plan().find(s => s.key === key) || {title: key}).title;
   const WEEK_NOTE = {1: "Base week", 2: "More volume", 3: "Harder week", 4: "Easy week, about 60%"};
 
@@ -1034,7 +1043,7 @@
     if (r.error) { $("suMsg").textContent = r.error; return; }
     profile = r.value; editingProfile = false; $("setup").dataset.ready = "";
     try { if (store) await store.save("profile", profile); } catch (e) { setStatus("Couldn't save your setup. Check your connection and try again.", "warn"); }
-    week = currentProgramWeek(); dayKey = null; renderAll();
+    autoRollover(); week = currentProgramWeek(); dayKey = null; renderAll();
     try { window.scrollTo({top: 0, behavior: "smooth"}); } catch (e) {}
   }
 
@@ -1048,6 +1057,17 @@
     const p = P();
     $("hello").textContent = p.name ? `${p.name}'s training` : "Your training";
     $("planSummary").textContent = summaryTxt();
+    // 1.9.0: total weeks since the first logged workout (that week = Week 1), plus where you are in the cycle.
+    const hw = $("heroWeek");
+    if (hw) {
+      const dates = Object.values(sessions).filter(b => b && b.date && hasData(b)).map(b => b.date).sort();
+      const prog = `Cycle ${settings.cycle || 1}, week ${week || 1} of 4`;
+      if (!dates.length) hw.innerHTML = `<span class="hw-big">Week 1</span><span class="hw-sub">${esc(prog)}</span>`;
+      else {
+        const n = Math.round((pd(mondayOf(today())) - pd(mondayOf(dates[0]))) / (7 * 864e5)) + 1, days = new Set(dates).size;
+        hw.innerHTML = `<span class="hw-big">Week ${Math.max(1, n)}</span><span class="hw-sub">since you started on ${esc(niceDate(dates[0]))} · ${esc(prog)} · ${days} lifting day${days === 1 ? "" : "s"} logged</span>`;
+      }
+    }
     $("easyBanner").hidden = !easyStart();
   }
   function renderWeek() {
@@ -1080,7 +1100,7 @@
     const abs = LIB.filter(x => x.pat === "core" && lifted.has(x.name)).length;
     const cur = currentProgramWeek();
     $("weekCard").innerHTML = `<span class="label">This week</span><h3>Week ${week}: ${done} of ${sp.length} done</h3>
-      <p class="wk-musts">${st ? "Started " + esc(niceDate(st)) + ". " : ""}${next ? "Next up: " + esc(next.title) + "." : week < 4 ? "Week complete. Rest, then start Week " + (week + 1) + "." : "Cycle complete. Start a new cycle below."} Core moves this week: ${Math.min(abs, 3)} of 3.</p>
+      <p class="wk-musts">${st ? "Started " + esc(niceDate(st)) + ". " : ""}${next ? "Next up: " + esc(next.title) + "." : week < 4 ? "Week complete. Rest, then start Week " + (week + 1) + "." : "Cycle complete. Next week starts cycle " + ((settings.cycle || 1) + 1) + ", week 1, on its own."} Core moves this week: ${Math.min(abs, 3)} of 3.</p>
       ${extraLine()}
       <p class="meta">Space your days out when you can: no more than 2 hard days in a row, and take at least 1 full rest day a week.</p>
       ${cur !== week ? `<button type="button" class="btn alt" id="goCurrentWeek" data-goweek="${cur}">Go to this week (Week ${cur})</button>` : ""}`;
@@ -1238,15 +1258,26 @@
         ${r.noteFrom ? `<p class="cue">Swapped in for ${esc(r.noteFrom)} (your note).</p>` : r.noteAdded ? `<p class="cue">Added from your note.</p>` : ""}
         ${r.noteCue ? `<p class="cue note">✎ ${esc(r.noteCue)}</p>` : ""}
         ${r.stepFrom && !r.jointFrom ? `<p class="cue">Easier version of ${esc(r.stepFrom)} for now. Do it cleanly twice and ${esc(r.stepFrom)} comes back.</p>` : ""}
+        ${watchBtn(baseName(r.name), "Watch how to do it")}
+        <details class="exmore" data-more="${esc(r.name)}"${exOpen.has(r.name) ? " open" : ""}><summary><span class="more-show">Show target, sets and how-to</span><span class="more-hide">Hide details</span></summary>
         <div class="target ${tg.kind}"><span class="tgt-main">Target: ${tg.w != null ? tg.w + " lb × " : bw ? "bodyweight × " : ""}${esc(repsShow)}</span><span class="tgt-why">${arrow} ${esc(tg.msg)}</span></div>
         <div class="meta"><b>${r.sets} set${r.sets === 1 ? "" : "s"} × ${esc(repsShow)}</b> · rest ${restTxt(r.rest)} between sets${r.ramp ? ` · do ${Math.round(r.ramp)} min of lighter warm-up sets first` : ""}</div>
         ${STRETCH.has(baseName(r.name)) ? `<p class="cue">Stretch focus: lower for 3 seconds and pause 1 second in the deepest position you can control.</p>` : ""}
-        ${watchBtn(baseName(r.name), "Watch how to do it")}
-        ${lastTxt ? `<div class="last">Last time: <b>${esc(lastTxt)}</b></div>` : ""}</div></div><div class="sets">${sets}</div></article>`;
+        ${lastTxt ? `<div class="last">Last time: <b>${esc(lastTxt)}</b></div>` : ""}</details></div></div><div class="sets">${sets}</div></article>`;
     }).join("");
   }
+  // 1.9.0 compact cards: name, notes, watch button and set boxes stay visible; target, sets × reps, rest, cues and
+  // last time fold under one tap row. Open cards stay open (localStorage dtc.open.v1).
+  const OKEY = "dtc.open.v1";
+  const exOpen = (() => { try { return new Set(JSON.parse(localStorage.getItem(OKEY) || "[]")); } catch (e) { return new Set(); } })();
+  document.addEventListener("toggle", (e) => {
+    const dt = e.target; if (!dt || !dt.matches || !dt.matches("details.exmore")) return;
+    const n = dt.dataset.more; if (!n) return;
+    if (dt.open) exOpen.add(n); else exOpen.delete(n);
+    try { localStorage.setItem(OKEY, JSON.stringify([...exOpen])); } catch (e2) {}
+  }, true);
   function renderFooter() {
-    $("cycleMeta").textContent = `Cycle ${settings.cycle}. Start a new cycle after week 4; your history carries over as "Last time".`;
+    $("cycleMeta").textContent = `Cycle ${settings.cycle}. After week 4, the next cycle starts on its own the following Monday; your history carries over as "Last time".`;
     $("cycleCtl").innerHTML = confirmingReset
       ? `<div class="confirm"><span>Start cycle ${settings.cycle + 1} at week 1?</span><button type="button" class="ghost" id="cycleYes">Start new cycle</button><button type="button" class="ghost" id="cycleNo">Cancel</button></div>`
       : `<button type="button" class="ghost" id="cycleNew">Start a new cycle</button>`;
@@ -1936,7 +1967,22 @@
       setTimeout(() => { window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 0.95; u.pitch = 1.05; u.volume = 1; u.lang = "en-US"; window.speechSynthesis.speak(u); }, delay || 0);
     } catch (e) {}
   }
-  function testAlerts() { audio(); beep(2, 880); say("Start rest", 700); setTimeout(() => { beep(1, 990); say("20 seconds left", 450); }, 3500); setTimeout(() => { beep(3, 990); say("Go", 900); }, 7500); }
+  // 1.9.0 screen flash: rest over = 5 seconds of bright pulses with a big GO; 20 seconds left = one soft 1-second flash.
+  // Taps pass through it; any tap or key ends it early. Shows even when music drowns out the sound.
+  let flashT = 0;
+  function flashStop() { const el = document.getElementById("restFlash"); if (el) el.className = ""; clearTimeout(flashT); flashT = 0; }
+  function flash(kind) {
+    try {
+      let el = document.getElementById("restFlash");
+      if (!el) { el = document.createElement("div"); el.id = "restFlash"; el.setAttribute("aria-hidden", "true"); el.innerHTML = "<span>GO</span>"; document.body.appendChild(el); }
+      flashStop(); void el.offsetWidth;
+      el.className = "on " + kind;
+      flashT = setTimeout(flashStop, kind === "go" ? 5000 : 1000);
+    } catch (e) {}
+  }
+  document.addEventListener("pointerdown", () => { if (flashT) flashStop(); }, true);
+  document.addEventListener("keydown", () => { if (flashT) flashStop(); }, true);
+  function testAlerts() { audio(); beep(2, 880); say("Start rest", 700); setTimeout(() => { beep(1, 990); flash("warn"); say("20 seconds left", 450); }, 3500); setTimeout(() => { beep(3, 990); flash("go"); say("Go", 900); }, 7500); }
   async function wake() { try { if (navigator.wakeLock) tb.lock = await navigator.wakeLock.request("screen"); } catch (e) {} }
 
   // ---------- workout clock survives closing the app ----------
@@ -2016,9 +2062,9 @@
     const now = Date.now(), rest = $("tbRest");
     if (tb.restEnd && tb.running) {
       const left = tb.restEnd - now;
-      if (left <= 0) { restOver(); return; }
+      if (left <= 0) { restOver(); flash("go"); return; }
       // Spoken heads-up with 20 seconds of rest left (once per rest).
-      if (left <= 20000 && tb.restLen > 20000 && tb.warnedFor !== tb.restEnd) { tb.warnedFor = tb.restEnd; beep(1, 990); say("20 seconds left", 450); }
+      if (left <= 20000 && tb.restLen > 20000 && tb.warnedFor !== tb.restEnd) { tb.warnedFor = tb.restEnd; beep(1, 990); flash("warn"); say("20 seconds left", 450); }
       rest.hidden = false;
       $("tbWord").textContent = "Rest"; $("tbWord").className = "tb-restword";
       $("tbRestTime").textContent = fmt(left + 999);
@@ -2071,7 +2117,7 @@
     renderAll(); renderTimer(); setStatus("Connecting…");
     let db = null, uid = null;
     try { if (window.claude && window.claude.use) { db = await window.claude.use("db"); const user = await window.claude.use("user"); uid = user ? await user.id() : null; } } catch (e) { db = null; }
-    if (!db || !uid) { store = localStore(); week = currentProgramWeek(); dayKey = null; restoreTimer(localTimer()); renderAll(); renderTimer(); setStatus(store.label, store.cls); return; }
+    if (!db || !uid) { store = localStore(); autoRollover(); week = currentProgramWeek(); dayKey = null; restoreTimer(localTimer()); renderAll(); renderTimer(); setStatus(store.label, store.cls); return; }
     const col = db.collection("data/users/" + uid);
     store = {label: "Saved", cls: "ok", save: (id, v) => col.doc(id).set(v), saveTimer: (t) => col.doc("timer").set(t)};
     let first = true;
@@ -2099,6 +2145,7 @@
       if (prof && (!profile || (prof.updatedAt || 0) >= (profile.updatedAt || 0))) profile = prof;
       const active = document.activeElement, typing = active && active.dataset && (active.dataset.f || active.dataset.x);
       let resumed = false;
+      if (autoRollover() && !first) { week = currentProgramWeek(); dayKey = null; }
       if (first) {
         week = currentProgramWeek(); dayKey = null;
         const loc = localTimer(), t = (timerDoc && (!loc || (timerDoc.savedAt || 0) >= (loc.savedAt || 0))) ? timerDoc : loc;

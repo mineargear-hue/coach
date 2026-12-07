@@ -528,6 +528,28 @@ article.ex:nth-of-type(4n+4) .num { background: var(--neon-l); }
 .cue.note { color: var(--ink); background: var(--accent-soft); border-radius: 10px; padding: 8px 12px; margin-top: 4px; }
 body.nb-open .nb-bubble { display: none; }
 body { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }   /* room so the note bubble never covers the last card */
+
+/* 1.9.0: week count, compact cards, rest flash */
+.hero-week{display:grid;gap:2px;margin:6px 0 2px}
+.hero-week .hw-big{font-weight:900;font-size:2.2rem;line-height:1;letter-spacing:.02em}
+.hero-week .hw-sub{font-size:1.05rem;opacity:.85}
+details.exmore{margin:6px 0 0}
+details.exmore>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 14px;border-radius:12px;border:2px dashed currentColor;font-weight:700;font-size:1rem;opacity:.9}
+details.exmore>summary::-webkit-details-marker{display:none}
+details.exmore>summary::after{content:"▾";margin-left:auto;font-size:1.3rem}
+details.exmore[open]>summary::after{content:"▴"}
+details.exmore .more-hide,details.exmore[open] .more-show{display:none}
+details.exmore[open] .more-hide{display:inline}
+details.exmore[open]>summary{margin-bottom:8px}
+#restFlash{position:fixed;inset:0;z-index:9999;pointer-events:none;display:none;align-items:center;justify-content:center;background:#ffe53d;opacity:0}
+#restFlash.on{display:flex}
+#restFlash span{font:900 28vw/1 system-ui,sans-serif;color:#17133a}
+#restFlash.go{animation:rfGo 1s ease-in-out 5}
+#restFlash.warn{animation:rfWarn .5s ease-in-out 2}
+#restFlash.warn span{display:none}
+@keyframes rfGo{0%{opacity:0;background:#ffe53d}25%{opacity:.92;background:#ffe53d}50%{opacity:.25;background:#9bff4a}75%{opacity:.92;background:#9bff4a}100%{opacity:0;background:#ffe53d}}
+@keyframes rfWarn{0%,100%{opacity:0}50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){#restFlash.go,#restFlash.warn{animation:none;opacity:.8}}
 </style>
 </head>
 <body>
@@ -538,6 +560,7 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }   /* roo
     <header class="hero">
       <span class="hero-eyebrow">Daily Training Coach</span>
       <h1 id="hello">Your training</h1>
+      <div class="hero-week" id="heroWeek" aria-live="polite"></div>
       <div class="lane" aria-hidden="true"></div>
       <p class="plansum" id="planSummary"></p>
       <button type="button" class="ghost" id="editSetup">Change my setup</button>
