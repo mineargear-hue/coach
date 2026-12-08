@@ -165,6 +165,31 @@
     ["Bench dip", "triceps", "w", 1, {s: 2}, "acc bw"]
   ].map(([name, pat, eq, lvl, j, fl], i) => ({name, pat, eq, lvl, j, bw: /\bbw\b/.test(fl), side: /\bside\b/.test(fl), timed: /\btimed\b/.test(fl), stretch: /\bstretch\b/.test(fl), power: /\bpower\b/.test(fl), acc: /\bacc\b/.test(fl), added: i >= LIB_ADDED_AT ? 1 : 0}));
   const BYNAME = Object.fromEntries(LIB.map(x => [x.name, x]));
+  // 1.12.0 My equipment (from the Lift + Swim Log, Dec 7): machines you add join the library as gym moves (eq "g",
+  // flag mine). The plan builder never picks them on its own; they show first in the swap list and join the routine
+  // as a low-priority extra. Saved in settings.machines, so they travel with backups.
+  const EQ_HOW = {lb: "Pin stack, numbers in lb", pins: "Pin stack, plate numbers only", plates: "Plates you load yourself", cable2: "Cable, pulley halves the load", kg: "Weights in kg"};
+  const EQ_PAT = [["squat", "Legs: squat or leg press"], ["hinge", "Legs: hinge, hamstrings or glutes"], ["lunge", "Legs: single leg"], ["hpush", "Chest press or fly"],
+    ["vpush", "Shoulder press or raise"], ["hpull", "Row"], ["vpull", "Pull-down"], ["biceps", "Biceps"], ["triceps", "Triceps"], ["core", "Core"]];
+  function registerMachines() {
+    for (let i = LIB.length - 1; i >= 0; i--) if (LIB[i].mine) { delete BYNAME[LIB[i].name]; LIB.splice(i, 1); }
+    (settings.machines || []).forEach(m => {
+      if (!m || !m.name || !m.pat) return;
+      const x = {name: m.name, pat: m.pat, eq: "g", lvl: 0, j: {}, bw: false, side: false, timed: false, stretch: false, power: false, acc: true, added: 1, mine: true, removed: !!m.removed, m};
+      LIB.push(x); BYNAME[m.name] = x;
+    });
+  }
+  const machineOf = (n) => { const x = BYNAME[baseName(n || "")]; return x && x.mine ? x.m : null; };
+  const unitFor = (n) => { const m = machineOf(n); return !m ? "lb" : m.how === "pins" ? "pin" : m.how === "kg" ? "kg" : "lb"; };
+  const eqInc = (m) => { const st = Number(m.step) > 0 ? Number(m.step) : 0; return m.how === "pins" ? 1 : m.how === "kg" ? (st || 2.5) : m.how === "plates" ? (st || 10) : (st || 5); };
+  const roundFor = (n, x) => { const m = machineOf(n); if (!m) return round5(x); const st = eqInc(m); return Math.max(st, Math.round(x / st) * st); };
+  function eqHowTxt(m) {
+    if (m.how === "plates") return `Plates you load. Enter the total: plates on both sides${Number(m.sled) > 0 ? ` + ${m.sled} lb sled` : ""}.`;
+    if (m.how === "pins") return "Pin stack with plate numbers only. Enter the pin number; progress goes up one pin at a time.";
+    if (m.how === "cable2") return `Cable with a 2:1 pulley. Enter the stack number as shown (real load is about half)${Number(m.step) > 0 ? `; steps of ${m.step} lb` : ""}.`;
+    if (m.how === "kg") return `Weights in kg. Enter kg${Number(m.step) > 0 ? `; steps of ${m.step} kg` : ""}.`;
+    return `Pin stack in lb${Number(m.step) > 0 ? `, ${m.step} lb a step` : ""}.`;
+  }
   const BODYWEIGHT = new Set(LIB.filter(x => x.bw).map(x => x.name));
   const STRETCH = new Set(LIB.filter(x => x.stretch).map(x => x.name));
   const isBW = (n) => BODYWEIGHT.has(baseName(n));
@@ -229,9 +254,14 @@
   // Body part for each movement, used when someone asks to change an exercise: ideas stay on the same body part.
   const AREA = {squat: "legs", lunge: "legs", hinge: "legs", hpush: "chest", vpush: "shoulders", hpull: "back", vpull: "back", core: "core", carry: "core", biceps: "arms", triceps: "arms"};
   const has = (g) => (P().goals || []).includes(g);
+  // 1.12.0 gym or home for one day (from the Lift + Swim Log, Dec 7). placeOv = "home" while today's session is built
+  // for a home day; settings.placeDay = {date, place} is the switch. A logged session keeps the place it was done at.
+  let placeOv = null;
+  const gymNow = () => P().gym === "yes" && placeOv !== "home";
+  const todayPlace = () => settings.placeDay && settings.placeDay.date === today() ? settings.placeDay.place : (P().gym === "yes" ? "gym" : "home");
   function eqSet() {
     const p = P(), s = new Set(["w"]);
-    if (p.gym === "yes") { s.add("g"); s.add("d"); s.add("b"); }
+    if (gymNow()) { s.add("g"); s.add("d"); s.add("b"); }
     else { (p.home || []).forEach(h => { if (h === "dumbbells") s.add("d"); if (h === "bands") s.add("b"); }); }
     return s;
   }
@@ -257,7 +287,7 @@
   // Candidates for one movement pattern, best first.
   function candidates(pat, opts) {
     const eq = eqSet(), lv = level(), pj = permJoints(), o = opts || {};
-    let list = LIB.filter(x => x.pat === pat && [...x.eq].some(e => eq.has(e)) && x.lvl <= lv && (!x.power || (has("strength") && lv >= 2 && ageNum() < 65)));
+    let list = LIB.filter(x => !x.mine && x.pat === pat && [...x.eq].some(e => eq.has(e)) && x.lvl <= lv && (!x.power || (has("strength") && lv >= 2 && ageNum() < 65)));
     // Ongoing joint issues: leave out the moves that load that joint hardest, when something else exists.
     const ok = list.filter(x => pj.every(j => (x.j[j] || 0) < 2));
     if (ok.length || o.strict) list = ok;
@@ -384,6 +414,7 @@
       const acc = items.filter(it => !it.main && it.sets > 2 && !it.noteSets).pop();
       if (acc) { acc.sets -= 1; continue; }
       // 1.11.0: the day's arm move is the last thing dropped (every workout keeps one arm exercise).
+      { const lp = items.findIndex(it => it.lowPri && !it.noteSets); if (lp > 0) { items.splice(lp, 1); continue; } }
       const cand = items.map((it, i) => i).filter(i => !items[i].noteAdded && !items[i].noteSets && i > 0);
       const drop = cand.filter(i => !items[i].armAdd).pop() ?? cand.pop();
       if (items.length > 2 && drop != null) { items.splice(drop, 1); continue; }
@@ -400,8 +431,8 @@
     const knee = permJoints().includes("k") || j.k, back = permJoints().includes("b") || j.b, shoulder = j.s === "sore";
     const opts = [];
     if (hasPool() && !shoulder) opts.push("swim");
-    if (p.gym === "yes") { opts.push("bike"); if (!knee && !back && ageNum() < 65) opts.push("rower"); if (!knee && ageNum() < 70) opts.push("stairs"); opts.push("incline walk"); }
-    if (!opts.length || (p.gym !== "yes" && !hasPool())) opts.push("walk");
+    if (gymNow()) { opts.push("bike"); if (!knee && !back && ageNum() < 65) opts.push("rower"); if (!knee && ageNum() < 70) opts.push("stairs"); opts.push("incline walk"); }
+    if (!opts.length || (!gymNow() && !hasPool())) opts.push("walk");
     // Legs-heavy days swim or bike so tired legs get a break; otherwise rotate.
     if (sp.focus === "lower" && opts.includes("swim")) return "swim";
     if (sp.focus === "lower" && opts.includes("bike")) return "bike";
@@ -511,6 +542,10 @@
     return (r && r.pat) || (BYNAME[baseName(name)] || {}).pat || null;
   }
   function swapOptions(name, view, max) {
+    placeOv = view && view.rows && view.rows.place === "home" ? "home" : null;
+    try { return swapOptions0(name, view, max); } finally { placeOv = null; }
+  }
+  function swapOptions0(name, view, max) {
     const pat = patOf(name, view); if (!pat) return [];
     const area = AREA[pat], inSession = new Set((view ? view.rows : []).map(r => baseName(r.name)));
     const limit = {}; Object.entries((view && view.joints) || {}).forEach(([j, sev]) => { if (sev === "sore") limit[j] = 0; else if (sev === "mild") limit[j] = 1; });
@@ -686,6 +721,11 @@
     return list.join(" · ") + " · Effort 5–6 of 10, breathe out slowly through every hold";
   }
   function buildSession(w, sp, mode, joints, nc, body) {
+    const home = P().gym === "yes" && ((body && body.place && hasData(body)) ? body.place === "home" : isTodaySession(sp, body) && todayPlace() === "home");
+    placeOv = home ? "home" : null;
+    try { const r = buildSession0(w, sp, mode, joints, nc, body); r.place = home ? "home" : "gym"; return r; } finally { placeOv = null; }
+  }
+  function buildSession0(w, sp, mode, joints, nc, body) {
     const B = budget(), rows = [];
     const ck = cardioKind(sp, joints), cardioName = CARDIO_NAME[ck];
     curCardio = ck;
@@ -714,6 +754,15 @@
         items.splice(at < 0 ? items.length : at, 0, {name: L.name, pat: arm, sets: Math.min(3, setsFor(false, w)), reps: repsFor(L.name, false, w), base: 60, main: false, side: L.side, lib: L, armAdd: true});
       }
     }
+    if (gymNow() && mode !== "light") {
+      const areas = new Set(items.map(it => AREA[it.pat])), have = new Set(items.map(it => it.name));
+      const dk = (ms) => fmtD(new Date(ms || 0));
+      const mine = (settings.machines || []).filter(m => m && !m.removed && m.name && areas.has(AREA[m.pat]) && !have.has(m.name) && !(body && body.date && body.date < dk(m.savedAt)));
+      if (mine.length) {
+        const m = mine[((settings.cycle || 1) * 4 + w) % mine.length], at = items.findIndex(it => it.pat === "core" || it.pat === "carry");
+        items.splice(at < 0 ? items.length : at, 0, {name: m.name, pat: m.pat, sets: 3, reps: "12", base: 60, main: false, side: false, lib: BYNAME[m.name], eqAdd: true, lowPri: true});
+      }
+    }
     jointAdjust(items, joints);
     if (mode === "yellow") items.forEach(it => { if (it.main) it.sets = Math.max(2, it.sets - 1); });
     if (mode === "light") items.forEach(it => { it.sets = 2; });
@@ -726,13 +775,13 @@
       t += it.ramp;
       rows.push({name: it.name, sets: it.sets, reps: it.reps, rest: it.rest, start: t / 60, ramp: it.ramp / 60, main: it.main,
         pat: it.pat || (BYNAME[it.name] || {}).pat, stepFrom: it.stepFrom, jointFrom: it.jointFrom, jointLoad: it.jointLoad, jointWhy: it.jointWhy,
-        noteFrom: it.noteFrom, noteCue: it.noteCue, noteW: it.noteW, notePct: it.notePct, noteAdded: it.noteAdded, armAdd: it.armAdd});
+        noteFrom: it.noteFrom, noteCue: it.noteCue, noteW: it.noteW, notePct: it.notePct, noteAdded: it.noteAdded, armAdd: it.armAdd, eqAdd: it.eqAdd, homeDay: placeOv === "home"});
       t += it.sets * workSec(it) + (it.sets - 1) * it.rest + CHANGE;
     });
     const end = t / 60, liftEnd = Math.ceil(end);
     const steady = w === 4 || mode === "yellow" || easyStart() || level() === 0 || ageNum() >= 65;
     const kneeNow = permJoints().includes("k") || (joints && joints.k);
-    const machine = P().gym === "yes" ? (kneeNow || permJoints().includes("b") ? "Bike" : "Bike or rower") : hasPool() ? "Swim" : "Fast marching in place or brisk walking";
+    const machine = gymNow() ? (kneeNow || permJoints().includes("b") ? "Bike" : "Bike or rower") : hasPool() ? "Swim" : "Fast marching in place or brisk walking";
     const fin = mode === "light" || (joints && joints.k === "sore") ? 0 : B.fin;
     let at = liftEnd;
     if (fin) {
@@ -768,6 +817,7 @@
   // Weight to add after a clean session. Big lower-body lifts add about 5% of the weight (at least 5 lb),
   // so a light squat goes up 5 lb and a heavy one 10–15 lb; everything else adds 5 lb (the smallest dumbbell step).
   function incFor(n, w) {
+    { const m = machineOf(n); if (m) return eqInc(m); }
     if (/lunge|step-up|split squat|goblet|dumbbell/i.test(n)) return 5;
     if (!/squat|deadlift|leg press|hip thrust/i.test(n)) return 5;
     return typeof w === "number" && w > 0 ? round5(w * 0.05) : 5;
@@ -801,7 +851,7 @@
     if (wk === 4 && isBW(bn)) return {w: null, reps: tReps, kind: "deload", msg: "Easy week: easy sets, stop well short of your limit"};
     if (wk === 4) {
       const last = work.length ? judge(work[work.length - 1], bn) : null, base = last && last.usedW != null ? last.usedW : null;
-      return {w: base != null ? round5(base * 0.6) : null, reps: tReps, kind: "deload", msg: base != null ? `Easy week: about 60% of your ${base} lb` : "Easy week: go light, about 60% of your usual weight"};
+      return {w: base != null ? roundFor(bn, base * 0.6) : null, reps: tReps, kind: "deload", msg: base != null ? `Easy week: about 60% of your ${base} lb` : "Easy week: go light, about 60% of your usual weight"};
     }
     if (!work.length && isBW(bn)) return {w: null, reps: tReps, kind: "new", msg: "First time: do every set with good form, stop 2 reps short of your limit"};
     if (!work.length) return {w: null, reps: tReps, kind: "new", msg: "First time: pick a weight you can lift for every set with 2–3 reps to spare"};
@@ -833,9 +883,9 @@
     if (a.hit && a.reps && tReps > a.reps) return {w: a.usedW, reps: tReps, kind: "hold", msg: `Same ${a.usedW} lb: more reps today (${tReps} vs ${a.reps} last time)`};
     if (a.hit) { const inc = incFor(bn, a.usedW); return {w: a.usedW + inc, reps: tReps, kind: "up", from: a.usedW, msg: `+${inc} lb. You hit all ${a.sets} sets at ${a.usedW} lb last time`}; }
     // Well short of the reps (under 70% on average): too heavy, so drop 10% now instead of waiting for a second miss.
-    if (a.reps && a.avgR < a.reps * 0.7) return {w: round5(a.usedW * 0.9), reps: tReps, kind: "down", msg: `Last time averaged ${Math.round(a.avgR)} of ${a.reps} reps at ${a.usedW} lb. Drop 10% and build back up`};
+    if (a.reps && a.avgR < a.reps * 0.7) return {w: roundFor(bn, a.usedW * 0.9), reps: tReps, kind: "down", msg: `Last time averaged ${Math.round(a.avgR)} of ${a.reps} reps at ${a.usedW} lb. Drop 10% and build back up`};
     const b = work.length > 1 ? judge(work[work.length - 2], bn) : null;
-    if (b && !b.hit && b.usedW === a.usedW) return {w: round5(a.usedW * 0.9), reps: tReps, kind: "down", msg: `Missed at ${a.usedW} lb twice. Drop 10% and build back up`};
+    if (b && !b.hit && b.usedW === a.usedW) return {w: roundFor(bn, a.usedW * 0.9), reps: tReps, kind: "down", msg: `Missed at ${a.usedW} lb twice. Drop 10% and build back up`};
     return {w: a.usedW, reps: tReps, kind: "hold", msg: `Stay at ${a.usedW} lb until you hit every set`};
   }
   function lastFor(name, currentId) {
@@ -1056,7 +1106,7 @@
       </section>
       <section class="card su"><h2>Where you train</h2>
         ${q("Do you have access to a full gym?", yn("suGym", p.gym))}
-        ${q("At home, what do you have?", checks("suHome", [["dumbbells", "Dumbbells"], ["bands", "Resistance bands"]], p.home), "suHomeq")}
+        ${q("At home, what do you have? (Gym members: this is for days you train at home.)", checks("suHome", [["dumbbells", "Dumbbells"], ["bands", "Resistance bands"]], p.home), "suHomeq")}
         ${q("Do you have access to a pool?", yn("suPool", p.pool))}
         ${q("Can you swim laps comfortably?", yn("suSwims", p.swims), "suSwimsq")}
         ${q("Any ongoing joint problems? The plan leaves out the moves that load them hardest.", checks("suJoints", [["k", "Knees"], ["b", "Lower back"], ["s", "Shoulders"]], p.joints))}
@@ -1069,7 +1119,7 @@
   function setupVisibility() {
     const w = radioVal("suWatch"), g = radioVal("suGym"), pool = radioVal("suPool");
     const show = (id, on) => { const e = $(id); if (e) e.hidden = !on; };
-    show("suWMq", w === "yes"); show("suHomeq", g === "no"); show("suSwimsq", pool === "yes");
+    show("suWMq", w === "yes"); show("suHomeq", !!g); show("suSwimsq", pool === "yes");
   }
   function readSetup() {
     const list = (name) => [...document.querySelectorAll(`input[name="${name}"]:checked`)].map(x => x.value);
@@ -1093,7 +1143,7 @@
       cleared: radioVal("suCleared") === "yes", betaBlocker: radioVal("suBeta") || "no",
       watch: radioVal("suWatch"), watchMetrics: radioVal("suWatch") === "yes" ? list("suWM") : [], cuff: radioVal("suCuff"),
       recent: radioVal("suRecent"), experience: radioVal("suExp"), goals: list("suGoals"), days: +radioVal("suDays") || 3, minutes: +radioVal("suMin") || 60,
-      gym: radioVal("suGym"), home: radioVal("suGym") === "no" ? list("suHome") : [], pool: radioVal("suPool"), swims: radioVal("suPool") === "yes" ? (radioVal("suSwims") || "yes") : "no",
+      gym: radioVal("suGym"), home: list("suHome"), pool: radioVal("suPool"), swims: radioVal("suPool") === "yes" ? (radioVal("suSwims") || "yes") : "no",
       joints: list("suJoints"), updatedAt: Date.now(), createdAt: (profile && profile.createdAt) || Date.now()}};
   }
   async function saveSetup() {
@@ -1313,11 +1363,13 @@
         if (tg.w != null) { const w0 = tg.from != null ? tg.from : tg.w - incFor(baseName(r.name), tg.w); tg = {w: w0, reps: tg.reps, kind: "hold", msg: `Yellow day: stay at ${w0} lb, no increase today`}; }
         else { const add = /sec/.test(r.reps) ? 5 : 1; tg = {w: null, reps: Math.max(1, tg.reps - add), kind: "hold", msg: "Yellow day: same as last time, no increase today"}; }
       }
-      if (mode === "light") tg = {w: tg.w != null ? round5(tg.w * 0.6) : null, reps: tg.reps, kind: "deload", msg: tg.w != null ? `Light day: about 60% of ${tg.w} lb. Smooth, easy reps` : "Light day: easy reps, stop well short of your limit"};
-      else if (r.jointLoad && tg.w != null) tg = {w: round5(tg.w * r.jointLoad), reps: tg.reps, kind: "down", msg: `Easy on your ${r.jointWhy}: about 80% of ${tg.w} lb, only through a pain-free range`};
+      if (mode === "light") tg = {w: tg.w != null ? roundFor(r.name, tg.w * 0.6) : null, reps: tg.reps, kind: "deload", msg: tg.w != null ? `Light day: about 60% of ${tg.w} lb. Smooth, easy reps` : "Light day: easy reps, stop well short of your limit"};
+      else if (r.jointLoad && tg.w != null) tg = {w: roundFor(r.name, tg.w * r.jointLoad), reps: tg.reps, kind: "down", msg: `Easy on your ${r.jointWhy}: about 80% of ${tg.w} lb, only through a pain-free range`};
       else if (r.jointLoad) tg = Object.assign({}, tg, {msg: `Easy on your ${r.jointWhy}: go about 20% lighter and only as deep as is pain-free`});
       if (mode !== "light" && r.noteW != null) tg = {w: r.noteW, reps: tg.reps, kind: "hold", msg: `Your note: ${r.noteW} lb today`};
-      else if (mode !== "light" && r.notePct && tg.w != null) tg = {w: round5(tg.w * r.notePct), reps: tg.reps, kind: "down", msg: `Your note: about ${Math.round(100 - r.notePct * 100)}% lighter today`};
+      const uW = unitFor(r.name), eqM = machineOf(r.name);
+      if (uW !== "lb" && tg.msg) tg = Object.assign({}, tg, {msg: tg.msg.replace(/\blb\b/g, uW)});
+      else if (mode !== "light" && r.notePct && tg.w != null) tg = {w: roundFor(r.name, tg.w * r.notePct), reps: tg.reps, kind: "down", msg: `Your note: about ${Math.round(100 - r.notePct * 100)}% lighter today`};
       else if (mode !== "light" && r.notePct) tg = Object.assign({}, tg, {kind: "down", msg: `Your note: go about ${Math.round(100 - r.notePct * 100)}% lighter than usual today`});
       if (curView) curView.targets[r.name] = tg.w;
       const repsOut = tg.reps || (parseInt(r.reps, 10) || ""), repsShow = String(r.reps).replace(/^\d+/, String(repsOut));
@@ -1329,7 +1381,7 @@
       const sets = Array.from({length: r.sets}, (_, si) => {
         const v = logged[si] || {};
         return `<div class="set${bw ? " bw" : ""}"><span class="n">S${si + 1}</span>
-          ${bw ? "" : `<label class="field"><input id="w-${ri}-${si}" inputmode="decimal" enterkeyhint="next" type="number" min="0" step="2.5" placeholder="${tg.w != null ? tg.w : (last && last.sets[si] && last.sets[si].w ? esc(last.sets[si].w) : "–")}" value="${v.w != null ? esc(v.w) : ""}" data-ex="${esc(r.name)}" data-s="${si}" data-f="w" ${planAttr} aria-label="${esc(r.name)} set ${si + 1} weight"><span>lb</span></label>`}
+          ${bw ? "" : `<label class="field"><input id="w-${ri}-${si}" inputmode="decimal" enterkeyhint="next" type="number" min="0" step="${uW === "pin" ? 1 : 2.5}" placeholder="${tg.w != null ? tg.w : (last && last.sets[si] && last.sets[si].w ? esc(last.sets[si].w) : "–")}" value="${v.w != null ? esc(v.w) : ""}" data-ex="${esc(r.name)}" data-s="${si}" data-f="w" ${planAttr} aria-label="${esc(r.name)} set ${si + 1} weight"><span>${uW}</span></label>`}
           <label class="field"><input id="r-${ri}-${si}" inputmode="numeric" enterkeyhint="done" type="number" min="0" step="1" placeholder="${repsOut}" value="${v.r != null ? esc(v.r) : ""}" data-ex="${esc(r.name)}" data-s="${si}" data-f="r" ${planAttr} aria-label="${esc(r.name)} set ${si + 1} ${unit}"><span>${unit}</span></label>
           <button type="button" class="tick" id="t-${ri}-${si}" aria-pressed="${!!v.done}" data-ex="${esc(r.name)}" data-s="${si}" data-of="${r.sets}" data-rest="${r.rest}" data-next="${esc(nextName)}" ${planAttr} aria-label="Mark set ${si + 1} done">✓</button></div>`;
       }).join("");
@@ -1338,10 +1390,13 @@
         ${r.jointFrom ? `<p class="cue">Swapped in for ${esc(r.jointFrom)} to spare your ${esc(r.jointWhy)}.</p>` : ""}
         ${r.noteFrom ? `<p class="cue">Swapped in for ${esc(r.noteFrom)} (your note).</p>` : r.noteAdded ? `<p class="cue">Added from your note.</p>` : ""}
         ${r.noteCue ? `<p class="cue note">✎ ${esc(r.noteCue)}</p>` : ""}
+        ${eqM ? `<p class="cue">My equipment: ${esc(eqHowTxt(eqM))}</p>` : ""}
+        ${r.eqAdd ? `<p class="cue">Your machine, added to today's routine. Low priority: it's the first thing cut if time runs short.</p>` : ""}
+        ${r.homeDay && r.main ? `<p class="cue">Home day: picked from your home gear.</p>` : ""}
         ${r.stepFrom && !r.jointFrom ? `<p class="cue">Easier version of ${esc(r.stepFrom)} for now. Do it cleanly twice and ${esc(r.stepFrom)} comes back.</p>` : ""}
         ${watchBtn(baseName(r.name), "Watch how to do it")}
         <details class="exmore" data-more="${esc(r.name)}"${exOpen.has(r.name) ? " open" : ""}><summary><span class="more-show">Show target, sets and how-to</span><span class="more-hide">Hide details</span></summary>
-        <div class="target ${tg.kind}"><span class="tgt-main">Target: ${tg.w != null ? tg.w + " lb × " : bw ? "bodyweight × " : ""}${esc(repsShow)}</span><span class="tgt-why">${arrow} ${esc(tg.msg)}</span></div>
+        <div class="target ${tg.kind}"><span class="tgt-main">Target: ${tg.w != null ? tg.w + " " + uW + " × " : bw ? "bodyweight × " : ""}${esc(repsShow)}</span><span class="tgt-why">${arrow} ${esc(tg.msg)}</span></div>
         <div class="meta"><b>${r.sets} set${r.sets === 1 ? "" : "s"} × ${esc(repsShow)}</b> · rest ${restTxt(r.rest)} between sets${r.ramp ? ` · do ${Math.round(r.ramp)} min of lighter warm-up sets first` : ""}</div>
         ${STRETCH.has(baseName(r.name)) ? `<p class="cue">Stretch focus: lower for 3 seconds and pause 1 second in the deepest position you can control.</p>`
           : r.main ? `<p class="cue">Tendon tempo: control every lowering, about 2 seconds down.</p>`
@@ -1359,6 +1414,76 @@
     if (dt.open) exOpen.add(n); else exOpen.delete(n);
     try { localStorage.setItem(OKEY, JSON.stringify([...exOpen])); } catch (e2) {}
   }, true);
+  // ---------- 1.12.0 today's place + My equipment ----------
+  function renderPlaceBar() {
+    const el = $("placeBar"); if (!el) return;
+    if (!curView || P().gym !== "yes") { el.innerHTML = ""; return; }
+    const body = sessions[curView.id] || {}, p = curView.rows.place || "gym";
+    if ((body.place && hasData(body)) || !isTodaySession(curView.sp, body)) { el.innerHTML = `<span class="meta">${p === "home" ? "Home workout" : "Gym workout"}</span>`; return; }
+    const gear = (P().home || []).join(" and ") || "bodyweight only";
+    el.innerHTML = `<span class="label">Where are you training today?</span>
+      <div class="place-seg"><button type="button" data-place="gym" aria-pressed="${p === "gym"}">Gym</button><button type="button" data-place="home" aria-pressed="${p === "home"}">Home</button></div>
+      ${p === "home" ? `<p class="meta">Home gear: ${esc(gear)}. Change it in “Change my setup”.</p>` : ""}`;
+  }
+  let eqAddOpen = false, eqRmArm = null;
+  function renderEquip() {
+    const el = $("equipCard"); if (!el) return;
+    if (!profile || P().gym !== "yes") { el.hidden = true; return; }
+    el.hidden = false;
+    const list = (settings.machines || []).filter(m => m && !m.removed);
+    const pats = Object.fromEntries(EQ_PAT);
+    if (el.dataset.mode === "form" && eqAddOpen) return;
+    el.dataset.mode = eqAddOpen ? "form" : "";
+    el.innerHTML = `<span class="label">My equipment</span>
+      <p class="meta">Add the machines at your gym. Each one joins workouts for its body part as a low-priority extra, shows first in the swap list, and tracks progress the way that machine shows weight.</p>
+      ${list.map(m => `<div class="eq-item"><b>${esc(m.name)}</b><span class="meta">${esc(pats[m.pat] || "")} · ${esc(EQ_HOW[m.how] || "")}${m.how === "plates" && Number(m.sled) > 0 ? ` · ${esc(m.sled)} lb sled` : ""}${(m.how === "lb" || m.how === "cable2" || m.how === "kg") && Number(m.step) > 0 ? ` · ${esc(m.step)} ${m.how === "kg" ? "kg" : "lb"} a step` : ""}</span>
+        ${watchBtn(m.name, "Watch how to use it")}<button type="button" class="ghost" data-eqrm="${esc(m.id)}">${eqRmArm === m.id ? "Tap again to remove (your logged sets stay)" : "Remove from my list"}</button></div>`).join("") || `<p class="meta">No machines yet.</p>`}
+      ${eqAddOpen ? `<div class="eq-form">
+        <label class="dd-l">Machine name<span class="field"><input id="eqName" type="text" maxlength="60" placeholder="Seated chest press machine"></span></label>
+        <label class="dd-l">What it works<select id="eqPat"><option value="">Pick one…</option>${EQ_PAT.map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join("")}</select></label>
+        <span class="dd-l">How does it show weight?</span>
+        ${Object.entries(EQ_HOW).map(([k, t]) => `<label class="ci-opt eq-opt"><input type="radio" name="eqHow" value="${k}"><span>${t}</span></label>`).join("")}
+        <label class="dd-l" id="eqStepL" hidden><span id="eqStepT">Each pin step adds (lb)</span><span class="field"><input id="eqStep" type="number" inputmode="decimal" min="0" step="0.5" placeholder="10"></span></label>
+        <label class="dd-l" id="eqSledL" hidden>Sled or starting weight in lb (0 if none)<span class="field"><input id="eqSled" type="number" inputmode="decimal" min="0" step="5" placeholder="0"></span></label>
+        <div class="ci-btns"><button type="button" class="btn" id="eqSave">Save machine</button><button type="button" class="btn alt" id="eqCancel">Cancel</button></div><p class="ci-help" id="eqMsg"></p></div>`
+        : `<button type="button" class="btn alt" id="eqAdd">Add a machine</button>`}`;
+  }
+  function eqExtra() {
+    const how = (document.querySelector('input[name="eqHow"]:checked') || {}).value || "";
+    $("eqStepL").hidden = !(how === "lb" || how === "cable2" || how === "kg"); $("eqSledL").hidden = how !== "plates";
+    $("eqStepT").textContent = how === "kg" ? "Smallest step (kg)" : "Each pin step adds (lb)";
+  }
+  async function eqSave() {
+    let name = ($("eqName").value || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    const pat = $("eqPat").value, how = (document.querySelector('input[name="eqHow"]:checked') || {}).value || "";
+    if (!name) { $("eqMsg").textContent = "Give the machine a name."; return; }
+    if (!pat) { $("eqMsg").textContent = "Pick what it works."; return; }
+    if (!how) { $("eqMsg").textContent = "Pick how it shows weight."; return; }
+    // A name already in the library gets "(my gym)" so its history stays separate.
+    const clash = (n) => !!BYNAME[n] || (settings.machines || []).some(m => m && !m.removed && m.name.toLowerCase() === n.toLowerCase());
+    if (clash(name)) { let n2 = name + " (my gym)", k = 2; while (clash(n2)) n2 = name + " (my gym " + k++ + ")"; name = n2; }
+    const m = {id: "m" + Date.now(), name, pat, how, step: (how === "lb" || how === "cable2" || how === "kg") ? (Number($("eqStep").value) || null) : null,
+      sled: how === "plates" ? (Number($("eqSled").value) || 0) : null, removed: false, savedAt: Date.now()};
+    settings = Object.assign({}, settings, {machines: (settings.machines || []).concat([m])});
+    registerMachines(); eqAddOpen = false; $("equipCard").dataset.mode = "";
+    await saveSettings(); renderAll();
+    setStatus(`Saved ${name}. It joins your ${({legs: "leg", chest: "chest", shoulders: "shoulder", back: "back", arms: "arm", core: "core"})[AREA[pat]] || ""} workouts at the gym.`, "ok");
+  }
+  async function eqRemove(id) {
+    if (eqRmArm !== id) { eqRmArm = id; renderEquip(); setTimeout(() => { if (eqRmArm === id) { eqRmArm = null; renderEquip(); } }, 5000); return; }
+    eqRmArm = null;
+    settings = Object.assign({}, settings, {machines: (settings.machines || []).map(m => m && m.id === id ? Object.assign({}, m, {removed: true, savedAt: Date.now()}) : m)});
+    registerMachines(); await saveSettings(); renderAll();
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("button"); if (!b) return;
+    if (b.dataset.place) { settings = Object.assign({}, settings, {placeDay: {date: today(), place: b.dataset.place}}); saveSettings(); renderAll(); }
+    else if (b.id === "eqAdd") { eqAddOpen = true; $("equipCard").dataset.mode = ""; renderEquip(); }
+    else if (b.id === "eqCancel") { eqAddOpen = false; $("equipCard").dataset.mode = ""; renderEquip(); }
+    else if (b.id === "eqSave") eqSave();
+    else if (b.dataset.eqrm) eqRemove(b.dataset.eqrm);
+  });
+  document.addEventListener("change", (e) => { if (e.target && e.target.name === "eqHow") eqExtra(); });
   function renderFooter() {
     $("cycleMeta").textContent = `Cycle ${settings.cycle}. After week 4, the next cycle starts on its own the following Monday; your history carries over as "Last time".`;
     $("cycleCtl").innerHTML = confirmingReset
@@ -1368,7 +1493,8 @@
   function renderAll() {
     renderSetup();
     if (!profile || editingProfile) { renderCheckin(); const nb = $("nbBubble"); if (nb) nb.hidden = true; return; }
-    renderHeader(); renderNudge(); renderCheckin(); renderWeek(); renderTabs(); renderWeekCard(); renderSession(); renderFooter(); renderProgress();
+    registerMachines();
+    renderHeader(); renderNudge(); renderCheckin(); renderWeek(); renderTabs(); renderWeekCard(); renderSession(); renderPlaceBar(); renderEquip(); renderFooter(); renderProgress();
     renderNotes();
   }
   // ---------- My progress: one chart per exercise plus morning trends, drawn on the page (works offline) ----------
@@ -1465,6 +1591,7 @@
     const id = sid(settings.cycle, week, dayKey);
     const b = sessions[id] ? JSON.parse(JSON.stringify(sessions[id])) : {kind: "session", cycle: settings.cycle, week, day: dayKey, sets: {}};
     b.sets = b.sets || {};
+    if (!b.place && curView && curView.id === id && curView.rows && curView.rows.place) b.place = curView.rows.place;
     return [id, b];
   }
   function edit(ex, si, patch, planVal) {
@@ -2329,15 +2456,20 @@
   }
   // 1.10.0 swap drop-down (from the Lift + Swim Log, Nov 21): pick the exercise to change, then any move for the same
   // body part that fits your equipment, level and today's joints, grouped by movement (same movement first).
-  const PAT_TXT = {squat: "Squat", lunge: "Single leg", hinge: "Hinge", hpush: "Horizontal press", vpush: "Overhead press", hpull: "Row", vpull: "Pull-down and pull-up", core: "Core", carry: "Carry", biceps: "Biceps", triceps: "Triceps"};
+  const PAT_TXT = {squat: "Squat", lunge: "Single leg", hinge: "Hinge", hpush: "Horizontal press", vpush: "Overhead press", hpull: "Row", vpull: "Pull-down and pull-up", core: "Core", carry: "Carry", biceps: "Biceps", triceps: "Triceps", mine: "My equipment"};
   let ddOpen = false, ddEx = null;
   function ddGroups(name) {
+    placeOv = curView && curView.rows && curView.rows.place === "home" ? "home" : null;
+    try { return ddGroups0(name); } finally { placeOv = null; }
+  }
+  function ddGroups0(name) {
     const pat = patOf(name, curView); if (!pat) return [];
     const area = AREA[pat], inSession = new Set(curView.rows.map(r => baseName(r.name)));
     const limit = {}; Object.entries(curView.joints || {}).forEach(([j, sev]) => { if (sev === "sore") limit[j] = 0; else if (sev === "mild") limit[j] = 1; });
     const opts = Object.keys(limit).length ? {limit} : {};
     const pats = [pat, ...Object.keys(AREA).filter(p => p !== pat && AREA[p] === area)], seen = new Set([baseName(name)]);
-    return pats.map(p => ({pat: p, list: candidates(p, opts).map(x => x.name).filter(n => !seen.has(n) && seen.add(n)).map(n => ({name: n, taken: inSession.has(n)}))})).filter(g => g.list.length);
+    const mineG = gymNow() ? LIB.filter(x => x.mine && !x.removed && AREA[x.pat] === area && !seen.has(x.name) && seen.add(x.name)).map(x => ({name: x.name, taken: inSession.has(x.name)})) : [];
+    return (mineG.length ? [{pat: "mine", list: mineG}] : []).concat(pats.map(p => ({pat: p, list: candidates(p, opts).map(x => x.name).filter(n => !seen.has(n) && seen.add(n)).map(n => ({name: n, taken: inSession.has(n)}))})).filter(g => g.list.length));
   }
   function renderDD() {
     const box = $("nbDD"); if (!box) return;

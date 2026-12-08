@@ -558,6 +558,18 @@ details.exmore[open]>summary{margin-bottom:8px}
 .nb-dd select{width:100%;min-height:52px;font-size:1.05rem;padding:8px 10px;border-radius:12px;border:2px solid var(--field-line);background:var(--surface);color:inherit}
 .nb-dd .dd-keep{display:flex;align-items:center;gap:10px;min-height:44px}
 .nb-dd .dd-keep input{width:24px;height:24px}
+
+/* 1.12.0: gym or home, my equipment */
+.placebar{display:grid;gap:8px;margin:0 0 12px}
+.place-seg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.place-seg button{min-height:56px;font-size:1.15rem;font-weight:800;border-radius:14px;border:2px solid var(--field-line);background:transparent;color:inherit}
+.place-seg button[aria-pressed="true"]{background:var(--action,#ffe53d);color:var(--on-action,#17133a);border-color:var(--action,#ffe53d)}
+.equipcard{display:grid;gap:10px}
+.eq-item{display:grid;gap:6px;padding:10px 0;border-top:1px solid var(--field-line)}
+.eq-form{display:grid;gap:10px}
+.eq-form .dd-l{display:grid;gap:6px;font-weight:700}
+.eq-form select{width:100%;min-height:52px;font-size:1.05rem;padding:8px 10px;border-radius:12px;border:2px solid var(--field-line);background:var(--surface);color:inherit}
+.eq-opt{display:flex;align-items:center;gap:10px;min-height:48px}
 </style>
 </head>
 <body>
@@ -612,7 +624,10 @@ details.exmore[open]>summary{margin-bottom:8px}
         <span class="status" id="status">Loading…</span>
       </div>
     </section>
+    <div class="placebar" id="placeBar"></div>
     <section class="list" id="exList"></section>
+
+    <section class="card equipcard" id="equipCard" hidden aria-label="My equipment"></section>
 
     <details class="card progresscard" id="progressCard">
       <summary><span class="ptitle">My progress</span><span class="meta" id="progressCount"></span></summary>
