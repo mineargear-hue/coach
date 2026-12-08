@@ -148,7 +148,21 @@
     ["Band woodchop", "core", "b", 0, {}, "side"],
     ["Ab wheel rollout", "core", "g", 2, {b: 1, s: 1}, "bw"],
     ["Front-rack carry", "carry", "gd", 1, {}, ""],
-    ["Overhead carry", "carry", "gd", 2, {s: 2}, "side"]
+    ["Overhead carry", "carry", "gd", 2, {s: 2}, "side"],
+    // ---- added 1.11.0: arms, one move every workout ----
+    ["Dumbbell curl", "biceps", "gd", 0, {}, "acc"],
+    ["Hammer curl", "biceps", "gd", 0, {}, "acc"],
+    ["Cable curl", "biceps", "g", 0, {}, "acc"],
+    ["Incline dumbbell curl", "biceps", "gd", 1, {s: 1}, "acc stretch"],
+    ["EZ-bar curl", "biceps", "g", 1, {}, "acc"],
+    ["Band curl", "biceps", "b", 0, {}, "acc"],
+    ["Towel curl hold", "biceps", "w", 0, {}, "acc bw timed"],
+    ["Triceps rope pushdown", "triceps", "g", 0, {}, "acc"],
+    ["Dumbbell overhead triceps extension", "triceps", "gd", 0, {s: 1}, "acc stretch"],
+    ["Dumbbell kickback", "triceps", "gd", 0, {}, "acc"],
+    ["Band pushdown", "triceps", "b", 0, {}, "acc"],
+    ["Close-grip push-up", "triceps", "w", 0, {s: 1}, "acc bw"],
+    ["Bench dip", "triceps", "w", 1, {s: 2}, "acc bw"]
   ].map(([name, pat, eq, lvl, j, fl], i) => ({name, pat, eq, lvl, j, bw: /\bbw\b/.test(fl), side: /\bside\b/.test(fl), timed: /\btimed\b/.test(fl), stretch: /\bstretch\b/.test(fl), power: /\bpower\b/.test(fl), acc: /\bacc\b/.test(fl), added: i >= LIB_ADDED_AT ? 1 : 0}));
   const BYNAME = Object.fromEntries(LIB.map(x => [x.name, x]));
   const BODYWEIGHT = new Set(LIB.filter(x => x.bw).map(x => x.name));
@@ -158,12 +172,16 @@
     "Bird dog": ["8 per side", "10 per side"], "Pallof press": ["10 per side", "10 per side"], "Farmer carry": ["40 yd", "50 yd"],
     "Suitcase carry": ["40 yd per side", "40 yd per side"], "Clean and press": ["5", "5"], "Prone Y-T raise": ["10", "12"],
     "Superman lat pull": ["10", "12"], "Reverse snow angel": ["10", "12"], "Sit-to-stand from a chair": ["10", "12"],
-    "Wall sit": ["20 sec", "30 sec"], "Prone cobra hold": ["20 sec", "30 sec"], "Incline plank": ["20 sec", "30 sec"],
+    "Wall sit": ["20 sec", "30 sec"], "Towel curl hold": ["20 sec", "30 sec"], "Prone cobra hold": ["20 sec", "30 sec"], "Incline plank": ["20 sec", "30 sec"],
     "Kneeling side plank": ["15 sec per side", "20 sec per side"], "Bear hold": ["15 sec", "20 sec"], "Hollow hold": ["15 sec", "20 sec"],
     "Prone W raise": ["10", "12"], "Band pull-apart": ["15", "15"], "Face pull": ["12", "15"], "Band face pull": ["12", "15"],
     "Cable woodchop": ["10 per side", "10 per side"], "Band woodchop": ["10 per side", "10 per side"], "Ab wheel rollout": ["6", "8"],
     "Front-rack carry": ["40 yd", "40 yd"], "Overhead carry": ["30 yd per side", "30 yd per side"]};
-  const VIDEO_Q = {"Clean and press": "barbell clean and press technique", "Sit-to-stand from a chair": "sit to stand exercise seniors",
+  const VIDEO_Q = {"Wall sit": "wall sit proper form", "Straight-leg raise hold": "straight leg raise isometric hold", "Slow single-leg calf raise": "single leg calf raise slow eccentric",
+    "Tibialis raise": "tibialis raise wall", "Push-up bottom hold": "push up isometric hold bottom", "Isometric chest squeeze": "isometric chest squeeze palms",
+    "Band external rotation, slow": "band external rotation shoulder", "Isometric external rotation against a wall": "isometric external rotation wall shoulder",
+    "Reverse wrist curl, slow": "reverse wrist curl tennis elbow", "Wrist extensor stretch": "wrist extensor stretch", "Towel curl hold": "towel isometric bicep curl",
+    "Brisk walking technique": "brisk walking technique for exercise", "Clean and press": "barbell clean and press technique", "Sit-to-stand from a chair": "sit to stand exercise seniors",
     "Prone Y-T raise": "prone y t raise exercise", "Superman lat pull": "superman lat pull exercise", "Reverse snow angel": "reverse snow angel exercise",
     "Cable pull-through": "cable pull through glutes form", "Fat-burn finisher": "stationary bike intervals beginners",
     "Swim, freestyle": "freestyle swimming technique for adults", "Couch stretch": "couch stretch hip flexor", "90/90 hip switches": "90 90 hip switch mobility",
@@ -207,9 +225,9 @@
   }
   const LEVEL_NAME = ["Beginner", "Intermediate", "Experienced"];
   // Related movements in the same body area, used when a joint rules out the planned one.
-  const RELATED = {squat: ["hinge"], lunge: ["hinge", "squat"], hinge: ["squat"], hpush: ["hpull", "vpull"], vpush: ["hpull", "vpull"], vpull: ["hpull"], hpull: ["vpull"], core: [], carry: ["core"]};
+  const RELATED = {squat: ["hinge"], lunge: ["hinge", "squat"], hinge: ["squat"], hpush: ["hpull", "vpull"], vpush: ["hpull", "vpull"], vpull: ["hpull"], hpull: ["vpull"], core: [], carry: ["core"], biceps: ["triceps"], triceps: ["biceps"]};
   // Body part for each movement, used when someone asks to change an exercise: ideas stay on the same body part.
-  const AREA = {squat: "legs", lunge: "legs", hinge: "legs", hpush: "chest", vpush: "shoulders", hpull: "back", vpull: "back", core: "core", carry: "core"};
+  const AREA = {squat: "legs", lunge: "legs", hinge: "legs", hpush: "chest", vpush: "shoulders", hpull: "back", vpull: "back", core: "core", carry: "core", biceps: "arms", triceps: "arms"};
   const has = (g) => (P().goals || []).includes(g);
   function eqSet() {
     const p = P(), s = new Set(["w"]);
@@ -347,7 +365,11 @@
     let lift = M - warm - mob - fin - cardio - change();
     while (lift < 18 && cardio > 0) { cardio = Math.max(0, cardio - 2); lift = M - warm - mob - fin - cardio - change(); }
     while (lift < 18 && fin > 0) { fin = 0; lift = M - warm - mob - fin - cardio - change(); }
-    return {M, warm, mob, fin, cardio, change: change(), lift: Math.max(12, lift)};
+    // 1.11.0: tendon and ligament work gets 4 minutes, taken from cardio when there are 12+ cardio minutes,
+    // else from lifting when it has 24+ minutes. Very short sessions skip it.
+    let tendon = 0;
+    if (cardio >= 12) { tendon = 4; cardio -= 4; } else if (lift >= 24) { tendon = 4; lift -= 4; }
+    return {M, warm, mob, fin, cardio, change: change(), tendon, lift: Math.max(12, lift)};
   }
   const workSec = (it) => (it.main ? 60 : STRETCH.has(baseName(it.name)) ? 55 : 45) * (it.side ? 1.6 : 1);
   const CHANGE = 60;
@@ -361,7 +383,9 @@
     for (let g = 0; g < 20 && WINDOW - fixed() < total(0); g++) {
       const acc = items.filter(it => !it.main && it.sets > 2 && !it.noteSets).pop();
       if (acc) { acc.sets -= 1; continue; }
-      const drop = items.map((it, i) => i).filter(i => !items[i].noteAdded && !items[i].noteSets && i > 0).pop();
+      // 1.11.0: the day's arm move is the last thing dropped (every workout keeps one arm exercise).
+      const cand = items.map((it, i) => i).filter(i => !items[i].noteAdded && !items[i].noteSets && i > 0);
+      const drop = cand.filter(i => !items[i].armAdd).pop() ?? cand.pop();
       if (items.length > 2 && drop != null) { items.splice(drop, 1); continue; }
       break;
     }
@@ -648,6 +672,19 @@
 
   // ================= building a session =================
   // mode from the check-in light: null (green), "yellow", "light" (red day, light version), "recovery", "stop"
+  // 1.11.0 tendon and ligament work (from the Lift + Swim Log, Dec 3): slow holds and slow reps at effort 5–6 of 10,
+  // matched to the day, the equipment and today's joints. Logged like stretching (tap each one you did).
+  const ARM_FROM = "2026-12-07";
+  function tendonFor(sp, joints) {
+    const eq = eqSet(), j = joints || {}, pj = permJoints();
+    const knee = pj.includes("k") || j.k, sh = pj.includes("s") || j.s;
+    const lower = [knee ? "Straight-leg raise hold 20 sec per side" : "Wall sit 30 sec", "Slow single-leg calf raise ×10 per side", "Tibialis raise ×15"];
+    const upper = [sh ? "Isometric chest squeeze 20 sec" : "Push-up bottom hold 20 sec",
+      eq.has("b") ? "Band external rotation, slow ×12 per side" : "Isometric external rotation against a wall 20 sec per side",
+      eq.has("d") ? "Reverse wrist curl, slow ×15" : "Wrist extensor stretch 20 sec per side"];
+    const list = sp.focus === "lower" ? lower : sp.focus === "upper" ? upper : [lower[0], upper[1], lower[1]];
+    return list.join(" · ") + " · Effort 5–6 of 10, breathe out slowly through every hold";
+  }
   function buildSession(w, sp, mode, joints, nc, body) {
     const B = budget(), rows = [];
     const ck = cardioKind(sp, joints), cardioName = CARDIO_NAME[ck];
@@ -661,6 +698,22 @@
       rows.end = 0; return rows;
     }
     const items = liftsFor(w, sp);
+    // 1.11.0 (from the Lift + Swim Log, Dec 3): one arm move every workout, before the core moves.
+    // Lower-body days get biceps, upper-body days triceps; full-body days alternate. Sessions logged before 1.11.0 keep their list.
+    if (!(body && body.date && body.date < ARM_FROM) && !items.some(it => AREA[it.pat] === "arms")) {
+      const idx = plan().findIndex(s => s.key === sp.key);
+      const arm = sp.focus === "lower" ? "biceps" : sp.focus === "upper" ? "triceps" : (idx % 2 ? "triceps" : "biceps");
+      const lim = {}; Object.entries(joints || {}).forEach(([j, sev]) => { if (sev === "sore") lim[j] = 0; else if (sev === "mild") lim[j] = 1; });
+      const used = new Set(items.map(it => it.name));
+      const c = candidates(arm, Object.keys(lim).length ? {limit: lim} : {}).filter(x => !used.has(x.name));
+      const x = pickVaried(c, w - 1);
+      if (x) {
+        const logged = body && body.sets && Object.keys(body.sets).find(n => BYNAME[n] && BYNAME[n].pat === arm && setsOf(body, n).some(v => v && (v.r != null || v.w != null || v.done)));
+        const L = logged ? BYNAME[logged] : x;
+        const at = items.findIndex(it => it.pat === "core" || it.pat === "carry");
+        items.splice(at < 0 ? items.length : at, 0, {name: L.name, pat: arm, sets: Math.min(3, setsFor(false, w)), reps: repsFor(L.name, false, w), base: 60, main: false, side: L.side, lib: L, armAdd: true});
+      }
+    }
     jointAdjust(items, joints);
     if (mode === "yellow") items.forEach(it => { if (it.main) it.sets = Math.max(2, it.sets - 1); });
     if (mode === "light") items.forEach(it => { it.sets = 2; });
@@ -673,7 +726,7 @@
       t += it.ramp;
       rows.push({name: it.name, sets: it.sets, reps: it.reps, rest: it.rest, start: t / 60, ramp: it.ramp / 60, main: it.main,
         pat: it.pat || (BYNAME[it.name] || {}).pat, stepFrom: it.stepFrom, jointFrom: it.jointFrom, jointLoad: it.jointLoad, jointWhy: it.jointWhy,
-        noteFrom: it.noteFrom, noteCue: it.noteCue, noteW: it.noteW, notePct: it.notePct, noteAdded: it.noteAdded});
+        noteFrom: it.noteFrom, noteCue: it.noteCue, noteW: it.noteW, notePct: it.notePct, noteAdded: it.noteAdded, armAdd: it.armAdd});
       t += it.sets * workSec(it) + (it.sets - 1) * it.rest + CHANGE;
     });
     const end = t / 60, liftEnd = Math.ceil(end);
@@ -690,12 +743,16 @@
     }
     rows.push({fixed: true, start: at, track: "mobility", plan: B.mob, name: "Mobility: stretch what you trained", meta: B.mob + " min · " + mob});
     at += B.mob;
+    if (B.tendon && mode !== "light") {
+      rows.push({fixed: true, start: at, track: "tendon", plan: B.tendon, name: "Tendon and ligament work", meta: B.tendon + " min · " + tendonFor(sp, joints)});
+      at += B.tendon;
+    }
     if (B.cardio) {
       rows.push({fixed: true, start: at, name: "Water break, get to " + (ck === "walk" ? "your walk" : "the " + (ck === "swim" ? "pool" : cardioName.toLowerCase())), meta: B.change + " min"});
       rows.push({fixed: true, start: at + B.change, track: "cardio", ctype: ck, plan: B.cardio, eff: 5, name: cardioName, meta: B.cardio + " min · " + zoneTxt() + "."
         + (ck === "swim" && joints && joints.k === "sore" ? " Use a pull buoy if kicking bothers the knee." : "")});
     }
-    afterLift = [fin ? `${fin}-minute finisher` : "", `${B.mob} minutes of stretching`, B.cardio ? cardioName.toLowerCase() : ""].filter(Boolean).join(", then ");
+    afterLift = [fin ? `${fin}-minute finisher` : "", `${B.mob} minutes of stretching`, B.tendon && mode !== "light" ? `${B.tendon} minutes of tendon work` : "", B.cardio ? cardioName.toLowerCase() : ""].filter(Boolean).join(", then ");
     afterLiftSay = fin ? "Finisher next, then stretch." : "Stretch next.";
     rows.end = end;
     return rows;
@@ -1113,7 +1170,8 @@
     const cMin = xs.reduce((a, x) => a + (x.cardio && typeof x.cardio.min === "number" ? x.cardio.min : 0), 0);
     const fins = xs.filter(x => x.finisher && (x.finisher.done || x.finisher.min)).length;
     const st = xs.filter(x => x.mobility && (x.mobility.done || x.mobility.min || (x.mobility.stretches || []).length)).length;
-    return `<p class="wk-extra">Cardio this week: <b>${cMin} min</b> · Finishers: <b>${fins}</b> · Stretching: <b>${st} of ${plan().length} days</b></p>`;
+    const td = xs.filter(x => x.tendon && (x.tendon.done || x.tendon.min || (x.tendon.stretches || []).length)).length;
+    return `<p class="wk-extra">Cardio this week: <b>${cMin} min</b> · Finishers: <b>${fins}</b> · Stretching: <b>${st} of ${plan().length} days</b> · Tendon work: <b>${td} of ${plan().length} days</b></p>`;
   }
   function renderWeekCard() {
     const sp = plan(), done = sp.filter(s => hasData(sessions[sid(settings.cycle, week, s.key)])).length;
@@ -1141,13 +1199,14 @@
     const x = xPart(date, r.track);
     const attrs = `data-part="${r.track}" data-date="${date}" data-day="${esc(sp.key)}" data-plan="${r.plan}"${r.ctype ? ` data-ctype="${esc(r.ctype)}"` : ""}`;
     const f = (k, unit, ph, opt = "") => `<label class="field"><input data-x="1" data-xk="${k}" type="number" inputmode="${unit === "miles" ? "decimal" : "numeric"}" enterkeyhint="next" min="0" ${opt} placeholder="${ph}" value="${xVal(x[k])}" aria-label="${esc(r.name)} ${unit}"><span>${unit}</span></label>`;
-    if (r.track === "mobility") {
+    if (r.track === "mobility" || r.track === "tendon") {
+      const tdn = r.track === "tendon";
       const done = new Set(x.stretches || []);
-      const list = stretchNames(r.meta).map(n => `<button type="button" class="xst" data-name="${esc(n)}" aria-pressed="${done.has(n)}"><span class="box">${done.has(n) ? "✓" : "○"}</span>${esc(n)}</button>`).join("");
-      return `<div class="track" ${attrs}><span class="label">Log your stretching: tap each one you did</span>
+      const list = stretchNames(r.meta).filter(n => !/^Effort/.test(n)).map(n => `<button type="button" class="xst" data-name="${esc(n)}" aria-pressed="${done.has(n)}"><span class="box">${done.has(n) ? "✓" : "○"}</span>${esc(n)}</button>`).join("");
+      return `<div class="track" ${attrs}><span class="label">Log your ${tdn ? "tendon work" : "stretching"}: tap each one you did</span>
         <div class="xst-list">${list}</div>
         <div class="xgrid">${f("min", "min", r.plan)}</div>
-        <button type="button" class="xdone" aria-pressed="${!!x.done}">${x.done ? "✓ Stretching done" : "Mark stretching done"}</button></div>`;
+        <button type="button" class="xdone" aria-pressed="${!!x.done}">${x.done ? `✓ ${tdn ? "Tendon work" : "Stretching"} done` : `Mark ${tdn ? "tendon work" : "stretching"} done`}</button></div>`;
     }
     if (r.track === "finisher") {
       return `<div class="track" ${attrs}><span class="label">Log your finisher</span>
@@ -1204,13 +1263,13 @@
       // One tap logs the plan: empty minutes take the planned time; no stretches ticked means all of them.
       const mi = box.querySelector('[data-xk="min"]');
       if (mi && mi.value === "") { mi.value = box.dataset.plan; patch.min = +box.dataset.plan; }
-      if (part === "mobility" && !box.querySelector('.xst[aria-pressed="true"]')) {
+      if ((part === "mobility" || part === "tendon") && !box.querySelector('.xst[aria-pressed="true"]')) {
         box.querySelectorAll(".xst").forEach(x => setSt(x, true));
         patch.stretches = [...box.querySelectorAll(".xst")].map(x => x.dataset.name);
       }
       if (part === "cardio") patch.type = box.dataset.ctype;
     }
-    const word = part === "mobility" ? "stretching" : part;
+    const word = part === "mobility" ? "stretching" : part === "tendon" ? "tendon work" : part;
     b.setAttribute("aria-pressed", on);
     b.textContent = on ? `✓ ${word[0].toUpperCase() + word.slice(1)} done` : `Mark ${word} done`;
     if (card) card.classList.toggle("logged", on);
@@ -1241,10 +1300,10 @@
     const xDate = xDateFor(sp, body);
     $("exList").innerHTML = adjustBanner(mode, sp) + jointBanner(joints, rows, mode) + rows.map((r, ri) => {
       if (r.fixed) {
-        const isMob = /^Mobility/.test(r.name), parts = String(r.meta).split(" · "), lead = parts.shift();
-        const inner = isMob ? `<div class="meta"><b>${esc(lead)}</b></div><div class="chips">${stretchChips(parts.join(" · "))}</div>` : `<div class="meta">${esc(r.meta)}</div>`;
+        const isMob = /^Mobility|^Tendon/.test(r.name), parts = String(r.meta).split(" · ").filter(x => !/^Effort/.test(x)), lead = parts.shift();
+        const inner = isMob ? `<div class="meta"><b>${esc(lead)}</b>${/^Tendon/.test(r.name) ? " · Effort 5–6 of 10, breathe out slowly through every hold" : ""}</div><div class="chips">${stretchChips(parts.join(" · "))}</div>` : `<div class="meta">${esc(r.meta)}</div>`;
         const link = /finisher/i.test(r.name) ? watchBtn("Fat-burn finisher", "Watch: interval technique") : /^Swim/.test(r.name) ? watchBtn("Swim, freestyle", "Watch: freestyle technique")
-          : /Stair|Rower|bike|treadmill/i.test(r.name) && !/^Water/.test(r.name) ? watchBtn(r.name, "Watch: proper form") : "";
+          : /Stair|Rower|bike|treadmill|walk/i.test(r.name) && !/^Water/.test(r.name) ? watchBtn(/walk/i.test(r.name) ? "Brisk walking technique" : r.name, "Watch: proper form") : "";
         const xp = r.track && xDate ? xPart(xDate, r.track) : {};
         return `<div class="ex fixed${isMob ? " mob" : ""}${xp.done ? " logged" : ""}"><div class="exhead"><span class="clock">${clock(r.start)}</span><div class="exbody"><div class="exname">${esc(r.name)}</div>${inner}${link}</div></div>${r.track ? trackHtml(r, xDate, sp) : ""}</div>`;
       }
@@ -1284,7 +1343,9 @@
         <details class="exmore" data-more="${esc(r.name)}"${exOpen.has(r.name) ? " open" : ""}><summary><span class="more-show">Show target, sets and how-to</span><span class="more-hide">Hide details</span></summary>
         <div class="target ${tg.kind}"><span class="tgt-main">Target: ${tg.w != null ? tg.w + " lb × " : bw ? "bodyweight × " : ""}${esc(repsShow)}</span><span class="tgt-why">${arrow} ${esc(tg.msg)}</span></div>
         <div class="meta"><b>${r.sets} set${r.sets === 1 ? "" : "s"} × ${esc(repsShow)}</b> · rest ${restTxt(r.rest)} between sets${r.ramp ? ` · do ${Math.round(r.ramp)} min of lighter warm-up sets first` : ""}</div>
-        ${STRETCH.has(baseName(r.name)) ? `<p class="cue">Stretch focus: lower for 3 seconds and pause 1 second in the deepest position you can control.</p>` : ""}
+        ${STRETCH.has(baseName(r.name)) ? `<p class="cue">Stretch focus: lower for 3 seconds and pause 1 second in the deepest position you can control.</p>`
+          : r.main ? `<p class="cue">Tendon tempo: control every lowering, about 2 seconds down.</p>`
+          : r.pat !== "core" && r.pat !== "carry" && !(BYNAME[baseName(r.name)] || {}).timed ? `<p class="cue">Tendon tempo: 3 seconds down, 1 second pause, smooth up.</p>` : ""}
         ${lastTxt ? `<div class="last">Last time: <b>${esc(lastTxt)}</b></div>` : ""}</details></div></div><div class="sets">${sets}</div></article>`;
     }).join("");
   }
@@ -1798,10 +1859,10 @@
         const top = 40, hdr = top + 1, nm = "Cardio and stretching";
         const n = (v) => typeof v === "number" ? v : null;
         const rows = Array.from({length: top}, () => [])
-          .concat([["Date", "Week", "Session", "Cardio", "Cardio min", "Distance", "Unit", "Effort /10", "Avg HR", "Finisher min", "Finisher effort", "Stretch min", "Stretches done"]])
-          .concat(xs.map(x => { const c = x.cardio || {}, f = x.finisher || {}, m = x.mobility || {};
+          .concat([["Date", "Week", "Session", "Cardio", "Cardio min", "Distance", "Unit", "Effort /10", "Avg HR", "Finisher min", "Finisher effort", "Stretch min", "Stretches done", "Tendon min", "Tendon moves done"]])
+          .concat(xs.map(x => { const c = x.cardio || {}, f = x.finisher || {}, m = x.mobility || {}, t = x.tendon || {};
             return [x.date, x.week ?? "", x.day ? titleOf(x.day) : "", CARDIO_NAME[c.type] || "", n(c.min), n(c.dist), n(c.dist) != null ? (DIST_UNIT[c.type] || "") : "",
-              n(c.effort), n(c.hr), n(f.min), n(f.effort), n(m.min), (m.stretches || []).join(", ")]; }));
+              n(c.effort), n(c.hr), n(f.min), n(f.effort), n(m.min), (m.stretches || []).join(", "), n(t.min), (t.stretches || []).join(", ")]; }));
         const wk = new Map();
         xs.forEach(x => { const k = mondayOf(x.date), t = wk.get(k) || {c: 0, fin: 0, st: 0, sd: 0}, m = x.mobility || {};
           t.c += n((x.cardio || {}).min) || 0; if (x.finisher && (x.finisher.done || x.finisher.min)) t.fin++;
@@ -1812,7 +1873,25 @@
         const charts = [{id: ++chartN, xml: chartXml("Cardio minutes per day", "min", nm, 0, 4, xs.length, "0B6E8A", hdr)},
                         {id: ++chartN, xml: chartXml("Stretching minutes per day", "min", nm, 0, 11, xs.length, "2F7D4F", hdr)}];
         const at = sheets.findIndex(sh => sh.name === "Morning check-ins");
-        sheets.splice(at >= 0 ? at + 1 : 2, 0, {name: nm, rows, widths: [16, 7, 24, 22, 11, 10, 8, 10, 9, 12, 14, 12, 60], charts, head: top});
+        sheets.splice(at >= 0 ? at + 1 : 2, 0, {name: nm, rows, widths: [16, 7, 24, 22, 11, 10, 8, 10, 9, 12, 14, 12, 60, 11, 50], charts, head: top});
+      }
+    }
+    // 1.11.0 "Every day" (from the Lift + Swim Log, Dec 3): one row per calendar day from the first logged workout to today.
+    {
+      const sd = Object.values(sessions || {}).filter(b => b && b.date && hasData(b));
+      if (sd.length) {
+        const byDate = new Map(); sd.forEach(b => { const a = byDate.get(b.date) || []; a.push(b); byDate.set(b.date, a); });
+        const first = sd.map(b => b.date).sort()[0], rows = [["Date", "Day", "Status", "Workout", "Sets logged", "Cardio min", "Stretching", "Tendon work"]];
+        const xd = (x, k) => x && x[k] && (x[k].done || x[k].min || (x[k].stretches || []).length);
+        for (let dt = pd(first), end = pd(today()); dt <= end; dt.setDate(dt.getDate() + 1)) {
+          const ds = fmtD(dt), bs = byDate.get(ds) || [], x = (extras || {})["extra-" + ds];
+          const setsN = bs.reduce((a, b) => a + Object.values(b.sets || {}).reduce((q, arr) => q + (arr || []).filter(v => v && (v.w != null || v.r != null || v.done)).length, 0), 0);
+          const cmin = x && x.cardio && typeof x.cardio.min === "number" ? x.cardio.min : null;
+          const status = bs.length ? "Lifted" : (cmin || xd(x, "mobility") || xd(x, "tendon") || xd(x, "finisher")) ? "Cardio or stretching only" : ds === today() ? "Today, not logged yet" : "Rest day";
+          rows.push([ds, DAYS[dow(ds)], status, bs.map(b => titleOf(b.day)).join(", "), setsN || null, cmin, xd(x, "mobility") ? "Yes" : "", xd(x, "tendon") ? "Yes" : ""]);
+        }
+        const at2 = sheets.findIndex(sh => sh.name === "Cardio and stretching");
+        sheets.splice(at2 >= 0 ? at2 + 1 : 2, 0, {name: "Every day", rows, widths: [12, 6, 24, 30, 11, 11, 11, 12], freeze: true});
       }
     }
     // Charts tab first, so the graphs are the first thing you see when the file opens.
@@ -2235,8 +2314,8 @@
     if (!$("nbSheet").hidden) renderNoteIdeas();
   }
   // Ideas and examples follow the exercise you're on, so a chest day never suggests leg moves.
-  const AREA_TXT = {legs: "legs", chest: "chest", shoulders: "shoulders", back: "back", core: "core"};
-  const HURT_EG = {legs: "knee", chest: "shoulder", shoulders: "shoulder", back: "elbow", core: "lower back"};
+  const AREA_TXT = {legs: "legs", chest: "chest", shoulders: "shoulders", back: "back", core: "core", arms: "arms"};
+  const HURT_EG = {legs: "knee", chest: "shoulder", shoulders: "shoulder", back: "elbow", core: "lower back", arms: "elbow"};
   const pickBtn = (ex, to) => `<button type="button" class="nb-pick" data-nbex="${esc(ex)}" data-nbto="${esc(to)}">${esc(to)}</button>`;
   function renderNoteIdeas() {
     const box = $("nbIdeas"), eg = $("nbEg"); if (!box || !eg) return;
@@ -2250,7 +2329,7 @@
   }
   // 1.10.0 swap drop-down (from the Lift + Swim Log, Nov 21): pick the exercise to change, then any move for the same
   // body part that fits your equipment, level and today's joints, grouped by movement (same movement first).
-  const PAT_TXT = {squat: "Squat", lunge: "Single leg", hinge: "Hinge", hpush: "Horizontal press", vpush: "Overhead press", hpull: "Row", vpull: "Pull-down and pull-up", core: "Core", carry: "Carry"};
+  const PAT_TXT = {squat: "Squat", lunge: "Single leg", hinge: "Hinge", hpush: "Horizontal press", vpush: "Overhead press", hpull: "Row", vpull: "Pull-down and pull-up", core: "Core", carry: "Carry", biceps: "Biceps", triceps: "Triceps"};
   let ddOpen = false, ddEx = null;
   function ddGroups(name) {
     const pat = patOf(name, curView); if (!pat) return [];
